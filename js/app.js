@@ -106,9 +106,15 @@ async function runTranscription() {
   try {
     progress('Abriendo la canción…', null, '');
     let ab; try { ab = await decodeFile(file); } catch (e) { throw new Error('No pude abrir ese archivo de audio (' + (e?.message || e) + '). Prueba con un MP3.'); }
-    const L = ab.getChannelData(0), Rr = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L;
+    let L = ab.getChannelData(0), Rr = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L;
+    const stereo = ab.numberOfChannels > 1;
     progress('Escuchando el ritmo y los acordes…', 0, '');
-    const [mix22] = await resample([L, Rr], ab.sampleRate, 22050, 1);
+    // todo se trabaja a 22 kHz para que quepa en la memoria del cel
+    const [l22, r22] = await resample([L, Rr], ab.sampleRate, 22050, 2);
+    const mix22 = new Float32Array(l22.length); for (let i = 0; i < l22.length; i++) mix22[i] = (l22[i] + r22[i]) * 0.5;
+    const orig22 = new OfflineAudioContext(2, 22050, 22050).createBuffer(2, l22.length, 22050);
+    orig22.copyToChannel(l22, 0); orig22.copyToChannel(r22, 1);
+    if (sep !== 'ai') { L = Rr = ab = null; } // suelta el audio grande
     const an = await analyze(mix22, 22050, f => progress(null, f));
     const tempo = detectTempo(an);
     let voice22;
@@ -117,9 +123,8 @@ async function runTranscription() {
       const src44 = ab.sampleRate === 44100 ? [L, Rr] : await resample([L, Rr], ab.sampleRate, 44100, 2);
       const [vl, vr] = await separateVocals(src44[0], src44[1], (t, f, s) => progress(t, f, s), signal);
       [voice22] = await resample([vl, vr], 44100, 22050, 1);
-    } else if (sep === 'fast' && ab.numberOfChannels > 1) {
+    } else if (sep === 'fast' && stereo) {
       progress('Aislando la voz…', 0, '');
-      const [l22, r22] = await resample([L, Rr], ab.sampleRate, 22050, 2);
       voice22 = await isolateCenter(l22, r22, 22050, f => progress(null, f));
     } else voice22 = mix22;
     if (signal.aborted) throw new DOMException('cancelado', 'AbortError');
@@ -155,7 +160,7 @@ async function runTranscription() {
     quantizeNotes(beatsNotes, 0.25, 0.5);
     const totalBeats = Math.ceil(Math.max(...beatsNotes.map(n => n.t + n.d)) / tempo.beatsPerBar + 1) * tempo.beatsPerBar;
     const chords = detectChords(an, { ...tempo, offsetSec: off }, key, totalBeats);
-    original = { buffer: ab, bpm: tempo.bpm, offsetSec: off };
+    original = { buffer: orig22, bpm: tempo.bpm, offsetSec: off };
     newSong({ name: $('#fName').textContent, bpm: tempo.bpm, beatsPerBar: tempo.beatsPerBar, key, chords,
       tracks: [{ id: 'mel', name: 'Melodía', inst: what === 'melody' ? 'trumpet' : 'piano', role: 'melody', notes: beatsNotes, vol: 0.85, pan: 0 }] });
     showResult();
@@ -371,7 +376,9 @@ function renderArr() {
   $('#segTp')?.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; arrOpts.trumpets = b.dataset.v; ls.set('mm.arrOpts', arrOpts); $$('#segTp button').forEach(x => x.classList.toggle('on', x === b)); });
   $('#chkBrass')?.addEventListener('change', e => { arrOpts.brass = e.target.checked; ls.set('mm.arrOpts', arrOpts); });
   $('#chk34')?.addEventListener('change', e => { if (!song) return; snapshot(); song.beatsPerBar = e.target.checked ? 3 : 4; renderArr(); });
-  if (!song) { $('#aKey').textContent = $('#aBpm').textContent = $('#aMeter').textContent = '—'; $('#aChords').textContent = 'Primero saca la melodía de una canción o abre un MIDI.'; $('#btnArrange').disabled = true; return; }
+  $('#btnArrange').textContent = 'Crear arreglo de ' + STYLES[style].name.toLowerCase();
+  $('#noSong').hidden = !!song; $('#arrHead').hidden = !song;
+  if (!song) { $('#aKey').textContent = $('#aBpm').textContent = $('#aMeter').textContent = '—'; $('#aChords').textContent = 'Todavía no hay melodía.'; $('#btnArrange').disabled = true; return; }
   $('#btnArrange').disabled = false;
   $('#aKey').textContent = keyName({ ...song.key, tonic: song.key.tonic + (song.transpose || 0) });
   $('#aBpm').textContent = song.bpm; $('#aMeter').textContent = song.beatsPerBar + '/4';
@@ -380,7 +387,7 @@ function renderArr() {
   const mel = song.tracks.find(t => t.role === 'melody');
   $('#selMelInst').innerHTML = MELODY_INSTS.map(k => `<option value="${k}" ${mel?.inst === k ? 'selected' : ''}>${INSTRUMENTS[k].name}</option>`).join('');
 }
-$('#styles').addEventListener('click', e => { const b = e.target.closest('.style'); if (!b) return; style = b.dataset.s; ls.set('mm.style', style); renderArr(); });
+$('#styles').addEventListener('click', e => { const b = e.target.closest('.style'); if (!b) return; style = b.dataset.s; ls.set('mm.style', style); renderArr(); if (isPhone) $('#btnArrange').scrollIntoView({ block: 'center', behavior: 'smooth' }); });
 $('#selKey').onchange = e => { const [t, m] = e.target.value.split('|'); snapshot(); song.key = { tonic: +t, mode: m }; if (song.chordsAuto) song.chords = []; changed(); renderArr(); };
 $('#btnHarm').onclick = () => {
   if (!song) return; snapshot();
@@ -400,9 +407,18 @@ $('#btnArrange').onclick = async () => {
   if (mel && style === 'mariachi' && mel.inst === 'trumpet') mel.inst = 'violins';
   $('#arrMsg').textContent = `Listo: ${res.tracks.length} pistas (${res.tracks.map(t => t.name).join(', ')}). Cargando sonidos…`;
   changed(); renderArr();
-  try { await Promise.all(song.tracks.map(t => loadInstrument(t.inst))); $('#arrMsg').textContent = `Listo: ${res.tracks.length} pistas. Dale ▶ para escuchar o ve al Editor para cambiar notas.`; } catch (e) { $('#arrMsg').textContent = 'No pude bajar algunos sonidos. Revisa tu internet.'; }
+  try { await Promise.all(song.tracks.map(t => loadInstrument(t.inst))); $('#arrMsg').textContent = `Listo: ${res.tracks.length} pistas. Dale ▶ para escuchar o ve al Editor para cambiar notas.`; toast('¡Arreglo listo! Dale ▶ para oírlo'); $('#arrMsg').scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { $('#arrMsg').textContent = 'No pude bajar algunos sonidos. Revisa tu internet.'; }
 };
 $('#btnArrPlay').onclick = () => togglePlay();
+$('#btnDemo').onclick = () => {
+  const tune = [[0,1,67],[1,1,69],[2,2,71],[4,1,72],[5,1,71],[6,2,69],[8,1,67],[9,1,64],[10,2,62],[12,3,60],[16,1,67],[17,1,69],[18,2,71],[20,1,74],[21,1,72],[22,2,71],[24,1,69],[25,1,67],[26,1,66],[27,1,69],[28,4,67]];
+  original = null; file = null;
+  newSong({ name: 'Melodía de ejemplo', bpm: 84, beatsPerBar: 4, key: { tonic: 7, mode: 'major' }, chords: [],
+    tracks: [{ id: 'mel', name: 'Melodía', inst: 'trumpet', role: 'melody', notes: tune.map(([t, d, p]) => ({ t: t + 4, d: d * 0.95, p, v: 96 })) }] });
+  song.chordsAuto = true; renderArr(); toast('Melodía de ejemplo lista. Ahora escoge un estilo y crea el arreglo');
+};
+$('#btnDemoSong').onclick = () => go('cancion');
+$('#btnDemoMidi').onclick = () => $('#midiIn').click();
 
 // ---------------- exportar ----------------
 const safeName = () => (song?.name || 'midi-magic').replace(/[\\/:*?"<>|]+/g, '').slice(0, 60) || 'midi-magic';
@@ -442,12 +458,12 @@ async function startPlay() {
   playing = true; setPlayIcon(true);
   if (song.tracks.some(t => t.notes.length && !player.ctx)) toast('Cargando sonidos…', 1500);
   player.origVol = +$('#tOrig').value;
-  await player.play(song, playhead, original, b => {
+  try { await player.play(song, playhead, original, b => {
     if (b == null) { playing = false; setPlayIcon(false); roll.playhead = playhead; roll.draw(); return; }
     roll.playhead = b; playhead = b;
     if ($('#p-editor').classList.contains('on')) { roll.follow(b); roll.draw(); }
     updatePos();
-  });
+  }); } catch (e) { console.error(e); stop(); toast('No pude tocar: ' + (e.message || e) + '. Revisa tu internet (los sonidos se bajan la primera vez).', 5000); }
 }
 function stop() { player.stop(); playing = false; setPlayIcon(false); }
 function togglePlay() { if (playing) stop(); else startPlay(); }

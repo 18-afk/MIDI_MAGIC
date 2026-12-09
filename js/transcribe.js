@@ -30,21 +30,43 @@ export const backend = () => BP?.tf?.getBackend();
 const FPS = 22050 / 256, N_WIN = 172, WIN_OFF = (256 / 22050) * (N_WIN - (22050 * 2 - 256) / 256) + 0.0018;
 export const frameToTime = f => f * 256 / 22050 - WIN_OFF * Math.floor(f / N_WIN);
 
-// mono22: Float32Array a 22050 Hz. Devuelve {frames, onsets, contours}
+// mono22: Float32Array a 22050 Hz. Devuelve {frames, onsets} (filas de 88 notas, 86 por segundo).
+// Corre el modelo ventana por ventana y libera la memoria de cada una (en el cel eso importa mucho).
+const N_SAMP = 22050 * 2 - 256, OVL = 30 * 256, HOP = N_SAMP - OVL, HALF = 15;
 export async function runModel(mono22, onP, onMsg, signal) {
   await load(onMsg);
   onMsg?.('Escuchando la canción nota por nota…');
-  const frames = [], onsets = [], contours = [];
-  let last = 0;
-  await basicPitch.evaluateModel(mono22, (f, o, c) => { frames.push(...f); onsets.push(...o); contours.push(...c); },
-    p => { if (signal?.aborted) throw new DOMException('cancelado', 'AbortError'); if (p - last > 0.01) { last = p; onP?.(p); } });
-  await yieldUI();
-  return { frames, onsets, contours };
+  const tf = BP.tf, model = await basicPitch.model;
+  const total = Math.floor(mono22.length * (Math.floor(22050 / 256) / 22050));
+  const padded = new Float32Array(mono22.length + OVL / 2 + N_SAMP);
+  padded.set(mono22, OVL / 2);
+  const nWin = Math.max(1, Math.ceil((mono22.length + OVL / 2) / HOP));
+  const fbuf = new Float32Array(total * 88), obuf = new Float32Array(total * 88);
+  let done = 0;
+  for (let i = 0; i < nWin && done < total; i++) {
+    if (signal?.aborted) throw new DOMException('cancelado', 'AbortError');
+    const win = padded.subarray(i * HOP, i * HOP + N_SAMP);
+    const [fr, on] = tf.tidy(() => {
+      const x = tf.tensor(win, [1, N_SAMP, 1]);
+      const r = model.execute(x, ['Identity_1', 'Identity_2']);
+      return r.map(t => { const s = t.slice([0, HALF, 0], [-1, t.shape[1] - 2 * HALF, -1]); return s.reshape([s.shape[1], s.shape[2]]); });
+    });
+    const [fd, od] = await Promise.all([fr.data(), on.data()]);
+    const rows = Math.min(fr.shape[0], total - done);
+    fbuf.set(fd.subarray(0, rows * 88), done * 88); obuf.set(od.subarray(0, rows * 88), done * 88);
+    fr.dispose(); on.dispose();
+    done += rows;
+    onP?.(Math.min(1, (i + 1) / nWin));
+    if (i % 4 === 3) await yieldUI();
+  }
+  const frames = [], onsets = [];
+  for (let t = 0; t < done; t++) { frames.push(fbuf.subarray(t * 88, t * 88 + 88)); onsets.push(obuf.subarray(t * 88, t * 88 + 88)); }
+  return { frames, onsets };
 }
 
 // Todas las notas (polifónico): útil para piano o guitarra solos.
 export function polyNotes(out, opts = {}) {
-  const ev = BP.outputToNotesPoly(out.frames, out.onsets, opts.onset ?? 0.5, opts.frame ?? 0.3, opts.minLen ?? 11, true, null, null, true);
+  const ev = BP.outputToNotesPoly(out.frames.map(r => Array.from(r)), out.onsets.map(r => Array.from(r)), opts.onset ?? 0.5, opts.frame ?? 0.3, opts.minLen ?? 11, true, null, null, false);
   return ev.map(n => ({
     time: frameToTime(n.startFrame), dur: frameToTime(n.startFrame + n.durationFrames) - frameToTime(n.startFrame),
     p: n.pitchMidi, v: Math.round(40 + 80 * Math.min(1, n.amplitude)),

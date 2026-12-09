@@ -141,7 +141,16 @@
   <!-- ===================== ARREGLO ===================== -->
   <section class="page" id="p-arreglo">
     <div class="wrap">
-      <div class="card">
+      <div class="card" id="noSong" hidden>
+        <h3>Primero necesitas una melodía</h3>
+        <p class="hint">Sácala de una canción, abre un MIDI, o prueba ya mismo con una melodía de ejemplo.</p>
+        <div class="row gap wrapr">
+          <button class="btn primary" id="btnDemo">Probar con melodía de ejemplo</button>
+          <button class="btn" id="btnDemoSong">Sacar de una canción</button>
+          <button class="btn" id="btnDemoMidi">Abrir un MIDI</button>
+        </div>
+      </div>
+      <div class="card" id="arrHead">
         <h2>Arreglo</h2>
         <p class="hint">Con tu melodía y sus acordes la app arma las demás pistas. Luego puedes editarlas nota por nota o exportarlas a tu programa.</p>
         <div class="stats">

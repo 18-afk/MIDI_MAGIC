@@ -157,6 +157,11 @@ main { flex: 1; position: relative; min-height: 0; }
   .page { padding-bottom: 160px; }
   #p-editor.on { padding-bottom: 148px; }
   .hero h1 { font-size: 26px; }
+  .styles { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .style { padding: 10px 12px; }
+  .style b { font-size: 14.5px; }
+  .style span:not(.em) { display: none; }
+  .style .em { font-size: 22px; margin-bottom: 2px; }
   .hintbar { display: none; }
   .sheet { top: 70px; bottom: 150px; }
   .toast { bottom: calc(160px + var(--safe-b)); }
