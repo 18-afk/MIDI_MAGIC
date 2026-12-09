@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MIDI Magic</title>
+<meta name="theme-color" content="#0b0b10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MIDI Magic">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon.svg" alt=""><div><b>MIDI Magic</b><span id="songTitle">Melodía a MIDI y arreglos</span></div></div>
+  <nav class="tabs" id="tabs">
+    <button data-p="cancion" class="on"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><span>Canción</span></button>
+    <button data-p="editor"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h4M10 13h6M6 17h5"/></svg><span>Editor</span></button>
+    <button data-p="arreglo"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span>Arreglo</span></button>
+    <button data-p="exportar"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><span>Exportar</span></button>
+  </nav>
+</header>
+
+<main>
+  <!-- ===================== CANCIÓN ===================== -->
+  <section class="page on" id="p-cancion">
+    <div class="wrap">
+      <div class="hero">
+        <h1>Saca la melodía de cualquier canción</h1>
+        <p>Súbela y la app escucha la voz, la pasa a <b>MIDI</b>, te dice el <b>tono</b>, el <b>tempo</b> y los <b>acordes</b>, y te arma un arreglo de balada, bolero, mariachi, pop o cristiano con piano de cola y trompetas de verdad.</p>
+      </div>
+
+      <div class="card" id="pickCard">
+        <div class="drop" id="drop">
+          <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+          <b>Sube una canción</b>
+          <span>MP3, M4A, WAV o un video. También la pista de voz que sacaste en AutoMix.</span>
+          <div class="row gap">
+            <button class="btn primary" id="btnPick">Escoger archivo</button>
+            <button class="btn" id="btnMidi">Abrir un MIDI</button>
+          </div>
+        </div>
+        <input type="file" id="fileIn" accept="audio/*,video/*,.mp3,.m4a,.wav,.aac,.ogg,.flac,.mp4,.mov" hidden>
+        <input type="file" id="midiIn" accept=".mid,.midi,audio/midi" hidden>
+      </div>
+
+      <div class="card" id="fileCard" hidden>
+        <div class="filehead">
+          <div class="ficon"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+          <div class="grow"><b id="fName">—</b><span id="fMeta">—</span></div>
+          <button class="btn sm" id="btnChange">Cambiar</button>
+        </div>
+        <label class="lbl">¿Qué quieres sacar?</label>
+        <div class="seg" id="segWhat">
+          <button data-v="melody" class="on">La melodía (voz principal)</button>
+          <button data-v="poly">Todas las notas</button>
+        </div>
+        <p class="hint" id="whatHint">Saca una sola línea: lo que canta la voz. Ideal para trompetas, violines o para cantarla.</p>
+        <label class="lbl">Limpiar la voz antes</label>
+        <div class="seg" id="segSep">
+          <button data-v="ai">IA (la mejor)</button>
+          <button data-v="fast" class="on">Rápido</button>
+          <button data-v="none">No hace falta</button>
+        </div>
+        <p class="hint" id="sepHint"></p>
+        <button class="btn primary big" id="btnRun">Sacar MIDI</button>
+        <div class="prog" id="prog" hidden>
+          <div class="ptitle" id="pTitle">Preparando…</div>
+          <div class="bar"><i id="pBar"></i></div>
+          <div class="psub" id="pSub"></div>
+          <button class="btn sm" id="btnCancel">Cancelar</button>
+        </div>
+      </div>
+
+      <div class="card" id="resCard" hidden>
+        <h2>¡Listo!</h2>
+        <div class="stats">
+          <div><span>Tono</span><b id="rKey">—</b></div>
+          <div><span>Tempo</span><b id="rBpm">—</b></div>
+          <div><span>Compás</span><b id="rMeter">—</b></div>
+          <div><span>Notas</span><b id="rNotes">—</b></div>
+        </div>
+        <p class="hint" id="rChords"></p>
+        <div class="row gap wrapr">
+          <button class="btn primary" id="btnGoEdit">Ver y editar el MIDI</button>
+          <button class="btn" id="btnGoArr">Hacer un arreglo</button>
+          <button class="btn" id="btnPlayRes">▶ Escuchar</button>
+        </div>
+      </div>
+
+      <div class="card" id="projCard" hidden>
+        <h3>Mis proyectos</h3>
+        <div id="projList" class="plist"></div>
+      </div>
+
+      <p class="foot">Todo se hace en tu celular o compu: tu música no se sube a ningún lado. Sacar la melodía usa Basic Pitch (Spotify). La IA para limpiar la voz es Demucs (Meta), la misma de "Quitar voz" en AutoMix.</p>
+    </div>
+  </section>
+
+  <!-- ===================== EDITOR ===================== -->
+  <section class="page" id="p-editor">
+    <div class="edbar">
+      <div class="chips" id="trackChips"></div>
+      <div class="tools">
+        <div class="seg mini" id="segMode" title="Mover la vista o dibujar notas">
+          <button data-v="nav" class="on" title="Mover">✋</button>
+          <button data-v="edit" title="Lápiz: dibujar notas">✏️</button>
+        </div>
+        <select id="selGrid" title="Cuadrícula">
+          <option value="1">1/4</option>
+          <option value="0.5" selected>1/8</option>
+          <option value="0.25">1/16</option>
+          <option value="0.3333333333">1/8 tresillo</option>
+        </select>
+        <button class="btn sm" id="btnQuant" title="Acomoda las notas al ritmo">Cuantizar</button>
+        <button class="btn sm" id="btnClean" title="Quita notas muy cortas">Limpiar</button>
+        <button class="btn sm icon" id="btnDel" title="Borrar notas seleccionadas">🗑</button>
+        <button class="btn sm icon" id="btnUndo" title="Deshacer">↶</button>
+        <span class="sep"></span>
+        <label class="fld" title="Cambia el tono de todo">Tono <button class="btn sm icon" id="trDown">−</button><b id="trVal">0</b><button class="btn sm icon" id="trUp">+</button></label>
+        <label class="fld" title="Tempo">BPM <input type="number" id="inBpm" min="30" max="260" step="0.5"></label>
+        <label class="fld">Compás <select id="selMeter"><option value="4">4/4</option><option value="3">3/4</option></select></label>
+        <button class="btn sm icon" id="zIn" title="Acercar">＋</button>
+        <button class="btn sm icon" id="zOut" title="Alejar">－</button>
+        <button class="btn sm" id="btnMixer">Pistas</button>
+      </div>
+    </div>
+    <div class="rollwrap" id="roll"></div>
+    <div class="hintbar" id="edHint">Toca la regla para mover el cursor. Con ✏️ dibujas notas; arrastra una nota para moverla o su orilla para alargarla. Doble toque la borra. Toca un acorde para cambiarlo.</div>
+    <div class="sheet" id="mixer" hidden>
+      <div class="sheethead"><b>Pistas</b><button class="btn sm" id="mixClose">Cerrar</button></div>
+      <div id="mixList"></div>
+    </div>
+  </section>
+
+  <!-- ===================== ARREGLO ===================== -->
+  <section class="page" id="p-arreglo">
+    <div class="wrap">
+      <div class="card">
+        <h2>Arreglo</h2>
+        <p class="hint">Con tu melodía y sus acordes la app arma las demás pistas. Luego puedes editarlas nota por nota o exportarlas a tu programa.</p>
+        <div class="stats">
+          <div><span>Tono</span><b id="aKey">—</b></div>
+          <div><span>Tempo</span><b id="aBpm">—</b></div>
+          <div><span>Compás</span><b id="aMeter">—</b></div>
+        </div>
+        <div class="row gap wrapr">
+          <label class="fld">Tonalidad <select id="selKey"></select></label>
+          <button class="btn sm" id="btnHarm" title="Inventa acordes que le queden a la melodía">Sacar acordes de la melodía</button>
+        </div>
+        <p class="hint" id="aChords"></p>
+      </div>
+      <div class="styles" id="styles"></div>
+      <div class="card" id="styleOpts"></div>
+      <div class="card">
+        <label class="lbl">Instrumento de la melodía</label>
+        <select id="selMelInst" class="wide"></select>
+        <div class="row gap wrapr" style="margin-top:14px">
+          <button class="btn primary big" id="btnArrange">Crear arreglo</button>
+          <button class="btn" id="btnArrPlay">▶ Escuchar</button>
+        </div>
+        <p class="hint" id="arrMsg"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== EXPORTAR ===================== -->
+  <section class="page" id="p-exportar">
+    <div class="wrap">
+      <div class="card">
+        <h2>MIDI</h2>
+        <p class="hint">El MIDI lleva el tempo, así que en tu programa (FL Studio, Logic, GarageBand, Cubase…) puedes cambiarlo y meterle los plugins que quieras: Keyscape, Sample Modeling, etc.</p>
+        <div class="row gap wrapr">
+          <button class="btn primary" id="exMidiAll">MIDI con todas las pistas</button>
+          <button class="btn" id="exMidiMel">Solo la melodía</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Audio</h2>
+        <label class="lbl">¿Qué pistas?</label>
+        <div class="seg" id="segExWhat">
+          <button data-v="all" class="on">Todo</button>
+          <button data-v="backing">Pista sin melodía (para cantar)</button>
+          <button data-v="melody">Solo melodía</button>
+        </div>
+        <label class="chk"><input type="checkbox" id="exOrig"> Mezclar con la canción original</label>
+        <div class="row gap wrapr">
+          <button class="btn primary" id="exMp3">Bajar MP3</button>
+          <button class="btn" id="exWav">Bajar WAV</button>
+        </div>
+        <div class="prog" id="exProg" hidden><div class="ptitle" id="exTitle">Grabando…</div><div class="bar"><i id="exBar"></i></div></div>
+      </div>
+      <div class="card">
+        <h2>Proyecto</h2>
+        <p class="hint">Se guarda solo en este navegador. Lo ves en "Mis proyectos" en la pestaña Canción.</p>
+        <div class="row gap wrapr">
+          <button class="btn" id="btnSave">Guardar ahora</button>
+          <button class="btn" id="btnNew">Empezar otro</button>
+        </div>
+      </div>
+      <p class="foot" id="licFoot">Sonidos libres: Salamander Grand Piano (CC-BY), tonejs-instruments (CC-BY), VSCO-2 y VCSL (CC0), FluidR3 (MIT). Ver samples/LICENCIAS.txt.</p>
+    </div>
+  </section>
+</main>
+
+<div class="transport" id="transport">
+  <button class="tbtn" id="tStart" title="Al inicio"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5l-10 7 10 7z"/></svg></button>
+  <button class="tbtn play" id="tPlay" title="Tocar"><svg viewBox="0 0 24 24" id="tPlayIco"><path d="M7 4l13 8-13 8z"/></svg></button>
+  <div class="tpos"><b id="tPos">1.1</b><span id="tInfo">—</span></div>
+  <label class="tvol" id="tOrigWrap" title="Volumen de la canción original"><span>Original</span><input type="range" id="tOrig" min="0" max="1" step="0.05" value="0.5"></label>
+  <button class="tbtn sm" id="tMetro" title="Metrónomo"><svg viewBox="0 0 24 24"><path d="M9 3h6l4 18H5z"/><path d="M12 17l5-9"/></svg></button>
+</div>
+
+<div class="modal" id="modal" hidden><div class="mbox" id="mbox"></div></div>
+<div class="toast" id="toast"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

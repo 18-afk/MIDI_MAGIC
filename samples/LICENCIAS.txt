@@ -1,0 +1,7 @@
+Samples incluidos (todos libres):
+- piano/: Salamander Grand Piano V3 (Alexander Holm), CC-BY 3.0 — via @audio-samples/piano-mp3 (npm).
+- trumpet/, horn/, trombone/, sax/, nylon/, bass/, upright/: tonejs-instruments (Nicholaus Brosowsky), CC-BY 3.0 — via tonejs-instrument-*-mp3 (npm).
+- violins/, cellos/: Versilian Studios VSCO-2 Community Edition, CC0.
+- perc/claves, perc/wood: VCSL (Versilian Community Sample Library), CC0.
+- brass/, pad/, choir/, accordion/, drums/: FluidR3_GM (Frank Wen), MIT — via soundfont-for-samplers (npm).
+Recortados y convertidos a MP3 para la web.

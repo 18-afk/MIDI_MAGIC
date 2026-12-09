@@ -1,0 +1,4 @@
+basicpitch.min.mjs + basic-pitch/: @spotify/basic-pitch 1.0.1 (Apache-2.0) con @tensorflow/tfjs 3.21 (Apache-2.0), empaquetado con esbuild.
+tonejs-midi.min.mjs: @tonejs/midi 2.0.28 (MIT).
+lame.min.js: lamejs 1.2.1 (LGPL-3.0).
+ort.webgpu.bundle.min.mjs: onnxruntime-web 1.23.0 (MIT). El .wasm y el modelo Demucs se bajan de npm la primera vez.

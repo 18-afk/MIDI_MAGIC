@@ -1,0 +1,104 @@
+// Audio -> notas con Basic Pitch (Spotify, Apache-2.0) corriendo en el navegador.
+// Luego un "seguidor de melodía" escoge una sola línea (la voz principal).
+import { yieldUI } from './dsp.js';
+
+let BP = null, basicPitch = null;
+async function load(onMsg) {
+  if (basicPitch) return;
+  onMsg?.('Cargando el modelo para sacar notas…');
+  BP = await import(new URL('../vendor/basicpitch.min.mjs', import.meta.url).href);
+  const tf = BP.tf;
+  for (const be of ['webgl', 'cpu']) { try { if (await tf.setBackend(be)) break; } catch (e) { console.warn('tf', be, e); } }
+  await tf.ready();
+  basicPitch = new BP.BasicPitch(new URL('../vendor/basic-pitch/model.json', import.meta.url).href);
+}
+
+const FPS = 22050 / 256, N_WIN = 172, WIN_OFF = (256 / 22050) * (N_WIN - (22050 * 2 - 256) / 256) + 0.0018;
+export const frameToTime = f => f * 256 / 22050 - WIN_OFF * Math.floor(f / N_WIN);
+
+// mono22: Float32Array a 22050 Hz. Devuelve {frames, onsets, contours}
+export async function runModel(mono22, onP, onMsg, signal) {
+  await load(onMsg);
+  onMsg?.('Escuchando la canción nota por nota…');
+  const frames = [], onsets = [], contours = [];
+  let last = 0;
+  await basicPitch.evaluateModel(mono22, (f, o, c) => { frames.push(...f); onsets.push(...o); contours.push(...c); },
+    p => { if (signal?.aborted) throw new DOMException('cancelado', 'AbortError'); if (p - last > 0.01) { last = p; onP?.(p); } });
+  await yieldUI();
+  return { frames, onsets, contours };
+}
+
+// Todas las notas (polifónico): útil para piano o guitarra solos.
+export function polyNotes(out, opts = {}) {
+  const ev = BP.outputToNotesPoly(out.frames, out.onsets, opts.onset ?? 0.5, opts.frame ?? 0.3, opts.minLen ?? 11, true, null, null, true);
+  return ev.map(n => ({
+    time: frameToTime(n.startFrame), dur: frameToTime(n.startFrame + n.durationFrames) - frameToTime(n.startFrame),
+    p: n.pitchMidi, v: Math.round(40 + 80 * Math.min(1, n.amplitude)),
+  })).sort((a, b) => a.time - b.time || b.p - a.p);
+}
+
+// Melodía (una sola línea) con Viterbi: premia notas fuertes y castiga saltos raros.
+export async function melodyNotes(out, opts = {}) {
+  const { frames, onsets } = out, T = frames.length;
+  const lo = opts.lo ?? 43, hi = opts.hi ?? 88;              // Sol2 a Mi6: rango de voces e instrumentos de melodía
+  const R = hi - lo + 1, S = R + 1;                           // estado 0 = silencio
+  const thr = opts.threshold ?? 0.28, lam = opts.jump ?? 0.18, chg = 1.1, sil = 1.6;
+  const lThr = Math.log(thr);
+  let prev = new Float32Array(S), cur = new Float32Array(S);
+  const back = new Uint8Array(T * S);
+  const emit = (t, s) => {
+    if (s === 0) return lThr;
+    const a = frames[t][s - 1 + lo - 21] ?? 0;
+    return Math.log(Math.max(a, 1e-4));
+  };
+  for (let s = 0; s < S; s++) prev[s] = emit(0, s);
+  for (let t = 1; t < T; t++) {
+    for (let s = 0; s < S; s++) {
+      let best = prev[s], arg = s;
+      if (s === 0) {
+        for (let q = 1; q < S; q++) { const v = prev[q] - sil; if (v > best) { best = v; arg = q; } }
+      } else {
+        const v0 = prev[0] - sil; if (v0 > best) { best = v0; arg = 0; }
+        const qa = Math.max(1, s - 12), qb = Math.min(S - 1, s + 12);
+        for (let q = qa; q <= qb; q++) { if (q === s) continue; const v = prev[q] - chg - lam * Math.abs(q - s); if (v > best) { best = v; arg = q; } }
+      }
+      cur[s] = best + emit(t, s); back[t * S + s] = arg;
+    }
+    const tmp = prev; prev = cur; cur = tmp;
+    if (t % 2000 === 0) await yieldUI();
+  }
+  let s = 0; for (let q = 1; q < S; q++) if (prev[q] > prev[s]) s = q;
+  const path = new Uint8Array(T);
+  for (let t = T - 1; t >= 0; t--) { path[t] = s; s = back[t * S + s]; }
+  // segmentos -> notas, partiendo en ataques (sílabas repetidas en la misma nota)
+  const notes = [], minF = opts.minFrames ?? 7;
+  let t = 0;
+  while (t < T) {
+    if (!path[t]) { t++; continue; }
+    const st = path[t]; let e = t;
+    while (e < T && path[e] === st) e++;
+    const p = st - 1 + lo, bin = p - 21;
+    let segStart = t;
+    for (let k = t + minF; k < e - minF; k++) {
+      const o = onsets[k][bin];
+      if (o < 0.6 || o < onsets[k - 1][bin] || o < onsets[k + 1][bin]) continue;
+      let lo4 = 1; for (let j = k - 5; j < k; j++) lo4 = Math.min(lo4, onsets[j][bin]);
+      if (o - lo4 > 0.4) { pushNote(segStart, k); segStart = k; k += minF - 1; }
+    }
+    pushNote(segStart, e);
+    t = e;
+    function pushNote(a, b) {
+      if (b - a < minF) return;
+      let m = 0; for (let k = a; k < b; k++) m += frames[k][bin]; m /= (b - a);
+      notes.push({ time: frameToTime(a), dur: frameToTime(b) - frameToTime(a), p, v: Math.round(Math.min(127, 45 + 85 * m)) });
+    }
+  }
+  // pedacitos de una nota larga que el modelo partió (vibrato, golpes de fondo): se pegan
+  const res = [];
+  for (const n of notes) {
+    const l = res[res.length - 1];
+    if (l && l.p === n.p && n.time - (l.time + l.dur) < 0.035 && l.dur > 0.5 && n.dur < 0.3) l.dur = n.time + n.dur - l.time;
+    else res.push(n);
+  }
+  return res;
+}
