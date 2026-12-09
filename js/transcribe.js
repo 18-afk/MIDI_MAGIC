@@ -8,10 +8,24 @@ async function load(onMsg) {
   onMsg?.('Cargando el modelo para sacar notas…');
   BP = await import(new URL('../vendor/basicpitch.min.mjs', import.meta.url).href);
   const tf = BP.tf;
-  for (const be of ['webgl', 'cpu']) { try { if (await tf.setBackend(be)) break; } catch (e) { console.warn('tf', be, e); } }
-  await tf.ready();
+  await pickBackend(tf, false);
   basicPitch = new BP.BasicPitch(new URL('../vendor/basic-pitch/model.json', import.meta.url).href);
 }
+
+async function pickBackend(tf, forceCpu) {
+  let ok = false;
+  if (!forceCpu) {
+    try {
+      ok = await tf.setBackend('webgl'); await tf.ready();
+      // en algunos celulares la GPU solo tiene precisión de 16 bits y el modelo saca puro cero: mejor CPU
+      if (ok && !tf.env().getBool('WEBGL_RENDER_FLOAT32_ENABLED')) ok = false;
+    } catch (e) { console.warn('webgl', e); ok = false; }
+  }
+  if (!ok) { await tf.setBackend('cpu'); await tf.ready(); }
+  return tf.getBackend();
+}
+export async function useCpu() { if (BP) await pickBackend(BP.tf, true); }
+export const backend = () => BP?.tf?.getBackend();
 
 const FPS = 22050 / 256, N_WIN = 172, WIN_OFF = (256 / 22050) * (N_WIN - (22050 * 2 - 256) / 256) + 0.0018;
 export const frameToTime = f => f * 256 / 22050 - WIN_OFF * Math.floor(f / N_WIN);

@@ -161,3 +161,5 @@ main { flex: 1; position: relative; min-height: 0; }
   .sheet { top: 70px; bottom: 150px; }
   .toast { bottom: calc(160px + var(--safe-b)); }
 }
+
+.err { color: #ef4444; font-weight: 600; font-size: 14px; margin: 10px 0 0; }

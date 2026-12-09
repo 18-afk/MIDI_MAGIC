@@ -36,7 +36,7 @@ export const hann = n => { const w = new Float32Array(n); for (let i = 0; i < n;
 export async function decodeFile(file) {
   const buf = await file.arrayBuffer();
   const ctx = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, 44100, 44100);
-  return await ctx.decodeAudioData(buf);
+  return await new Promise((res, rej) => { const p = ctx.decodeAudioData(buf, res, rej); if (p && p.catch) p.catch(rej); });
 }
 export async function resample(channels, srcRate, dstRate, outChannels = channels.length) {
   const len = Math.ceil(channels[0].length * dstRate / srcRate);

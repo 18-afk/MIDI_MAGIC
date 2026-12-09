@@ -1,5 +1,5 @@
 // Guarda la app y los sonidos para que abra rápido y funcione sin internet.
-const CACHE = 'mm-v1';
+const CACHE = 'mm-v2';
 const CORE = ['./', 'index.html', 'css/app.css', 'js/app.js', 'js/dsp.js', 'js/theory.js', 'js/transcribe.js', 'js/engine.js', 'js/arranger.js', 'js/io.js', 'js/pianoroll.js', 'manifest.webmanifest', 'icons/icon.svg'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('mm-') && k !== CACHE && k !== 'mm-samples').map(k => caches.delete(k)))).then(() => self.clients.claim())); });

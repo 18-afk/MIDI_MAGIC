@@ -1,6 +1,6 @@
 // MIDI Magic: saca la melodía de una canción a MIDI y le arma arreglos.
 import { decodeFile, resample, isolateCenter, analyze, detectTempo, detectKey, chromaTotal, detectChords, refineGrid, fluxPeaks, pickDownbeat, yieldUI } from './dsp.js';
-import { runModel, melodyNotes, polyNotes } from './transcribe.js';
+import { runModel, melodyNotes, polyNotes, useCpu, backend } from './transcribe.js';
 import { INSTRUMENTS, MELODY_INSTS, Player, loadInstrument, renderSong, songLengthBeats } from './engine.js';
 import { STYLES, arrange, harmonize } from './arranger.js';
 import { exportMidi, importMidi, wavBlob, mp3Blob, download } from './io.js';
@@ -96,14 +96,16 @@ function progress(title, frac, sub) {
 $('#btnCancel').onclick = () => abort?.abort();
 $('#btnRun').onclick = () => runTranscription();
 
+function showErr(e) { const el = $('#runErr'); el.hidden = false; el.textContent = 'No se pudo: ' + (e?.message || e) + ' — Mándame captura de este mensaje para arreglarlo.'; }
 async function runTranscription() {
   if (!file || abort) return;
+  $('#runErr').hidden = true;
   abort = new AbortController(); const signal = abort.signal;
   $('#btnRun').hidden = true; $('#resCard').hidden = true;
   const what = segVal('#segWhat'), sep = segVal('#segSep');
   try {
     progress('Abriendo la canción…', null, '');
-    const ab = await decodeFile(file);
+    let ab; try { ab = await decodeFile(file); } catch (e) { throw new Error('No pude abrir ese archivo de audio (' + (e?.message || e) + '). Prueba con un MP3.'); }
     const L = ab.getChannelData(0), Rr = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L;
     progress('Escuchando el ritmo y los acordes…', 0, '');
     const [mix22] = await resample([L, Rr], ab.sampleRate, 22050, 1);
@@ -122,10 +124,20 @@ async function runTranscription() {
     } else voice22 = mix22;
     if (signal.aborted) throw new DOMException('cancelado', 'AbortError');
     progress('Cargando el oído de la IA…', null, 'Basic Pitch');
-    const out = await runModel(voice22, f => progress('Sacando las notas…', f, Math.round(f * 100) + '%'), m => progress(m, null), signal);
+    let out = await runModel(voice22, f => progress('Sacando las notas…', f, Math.round(f * 100) + '%'), m => progress(m, null), signal);
     progress('Acomodando la melodía…', null, '');
     await yieldUI();
     let notes = what === 'melody' ? await melodyNotes(out) : polyNotes(out);
+    if (!notes.length && backend() === 'webgl') { // la GPU del cel a veces falla: otra vez con el procesador
+      await useCpu();
+      out = await runModel(voice22, f => progress('Sacando las notas (modo seguro)…', f, Math.round(f * 100) + '%'), m => progress(m, null), signal);
+      notes = what === 'melody' ? await melodyNotes(out) : polyNotes(out);
+    }
+    if (!notes.length && sep !== 'none') { // a lo mejor limpiar la voz se llevó todo: prueba con la mezcla
+      progress('Probando con la canción completa…', null, '');
+      out = await runModel(mix22, f => progress('Sacando las notas…', f, Math.round(f * 100) + '%'), m => progress(m, null), signal);
+      notes = what === 'melody' ? await melodyNotes(out) : polyNotes(out);
+    }
     if (!notes.length) throw new Error('No encontré notas. Prueba con "Limpiar la voz: No hace falta" o con otra parte de la canción.');
     // tono con el audio + la melodía
     const hist = chromaTotal(an); const mh = new Array(12).fill(0); notes.forEach(n => mh[mod(n.p)] += n.dur);
@@ -150,7 +162,7 @@ async function runTranscription() {
     saveProject(true);
   } catch (e) {
     console.error(e);
-    if (e.name === 'AbortError') toast('Cancelado'); else toast(e.message || 'Algo falló', 5000);
+    if (e.name === 'AbortError') toast('Cancelado'); else { toast(e.message || 'Algo falló', 5000); showErr(e); }
     $('#btnRun').hidden = false;
   } finally { abort = null; $('#prog').hidden = true; }
 }
@@ -445,6 +457,8 @@ $('#tOrig').oninput = e => player.setOrigVol(+e.target.value);
 $('#tMetro').onclick = e => { player.metro = !player.metro; e.currentTarget.classList.toggle('on', player.metro); };
 
 // ---------------- inicio ----------------
+window.addEventListener('unhandledrejection', e => { console.error(e.reason); toast('Error: ' + (e.reason?.message || e.reason), 5000); });
+window.addEventListener('error', e => { toast('Error: ' + e.message, 5000); });
 listProjects();
 updateTransport();
 renderChips();

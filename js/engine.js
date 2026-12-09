@@ -230,12 +230,22 @@ export async function renderSong(song, { onlyTracks = null, withOriginal = 0, or
   return buf;
 }
 
+// medio segundo de silencio en WAV (para que iOS use el canal de música)
+const SILENCE = (() => { const n = 4410, b = new DataView(new ArrayBuffer(44 + n * 2)); const w = (o, s) => { for (let i = 0; i < s.length; i++) b.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); b.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8820, true); b.setUint32(28, 17640, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, 'data'); b.setUint32(40, n * 2, true);
+  let s = ''; const u = new Uint8Array(b.buffer); for (const x of u) s += String.fromCharCode(x); return 'data:audio/wav;base64,' + btoa(s); })();
+
 // Transporte en vivo con programación anticipada
 export class Player {
   constructor() { this.ctx = null; this.mix = null; this.playing = false; this.active = new Set(); this.origVol = 0.6; this.metro = false; }
   ensure() {
-    if (!this.ctx) { this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); this.mix = createMixer(this.ctx); }
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+    if (!this.ctx) {
+      // iPhone: que suene aunque el switch de silencio esté puesto
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+      if (!navigator.audioSession) { try { const a = new Audio(SILENCE); a.loop = true; a.setAttribute('playsinline', ''); a.play().catch(() => {}); this.silence = a; } catch {} }
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); this.mix = createMixer(this.ctx);
+    }
+    if (this.ctx.state !== 'running') this.ctx.resume();
     return this.ctx;
   }
   async preview(track, p, v = 96, dur = 0.5) {
